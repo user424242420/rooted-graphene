@@ -19,6 +19,15 @@ on:
       magisk-preinit-device:
         type: string
         default: ''
+      skip-magisk:
+        type: boolean
+        default: false
+      skip-rootless:
+        type: boolean
+        default: false
+      skip-pixincreate:
+        type: boolean
+        default: true
   
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
@@ -33,6 +42,11 @@ on:
         description: skip building rootless OTA
         type: boolean
         required: false
+      skip-magisk:
+        description: skip building upstream magisk OTA
+        type: boolean
+        required: false
+        default: false
       skip-rooted:
         description: skip building rooted OTA
         type: boolean
@@ -64,6 +78,10 @@ on:
       magisk-version:
         description: Magisk version
         required: false
+
+permissions:
+  contents: write
+
 jobs:
   build-device:
     runs-on: ubuntu-latest
@@ -75,30 +93,46 @@ jobs:
           fetch-depth: 0
       - name: Set inputs
         # Empty means, use version defined in rooted-ota.sh
-        # Note the difference between github.event.inputs (workflow_dispatch) and inputs (workflow_call)
         run: |
-          echo "DEVICE_ID=$(echo '${{ github.event.inputs.device-id || inputs.device-id || 'shiba' }}' | xargs)" >> $GITHUB_ENV
-          if [[ "${{ github.event.inputs.skip-rooted }}" != "true" ]]; then
-            echo "MAGISK_PREINIT_DEVICE=$(echo '${{ github.event.inputs.magisk-preinit-device || inputs.magisk-preinit-device || 'sda10' }}' | xargs)" >> $GITHUB_ENV
+          echo "DEVICE_ID=$(echo '${{ inputs.device-id || 'kodiak' }}' | xargs)" >> $GITHUB_ENV
+          if [[ "${{ inputs.skip-rooted }}" != "true" ]]; then
+            echo "MAGISK_PREINIT_DEVICE=$(echo '${{ inputs.magisk-preinit-device || 'sda12' }}' | xargs)" >> $GITHUB_ENV
           fi
-          
-          echo "MAGISK_VERSION=$(echo '${{ github.event.inputs.magisk-version || '' }}' | xargs)" >> $GITHUB_ENV
-          echo "OTA_VERSION=$(echo '${{ github.event.inputs.ota-version || '' }}' | xargs)" >> $GITHUB_ENV
-          echo "FORCE_OTA_SERVER_UPLOAD=$(echo '${{ github.event.inputs.force-ota-server-upload || '' }}' | xargs)" >> $GITHUB_ENV
-          echo "FORCE_BUILD=$(echo '${{ github.event.inputs.force-build || '' }}' | xargs)" >> $GITHUB_ENV
-          echo "UPLOAD_TEST_OTA=$(echo '${{ github.event.inputs.upload-test-ota || '' }}' | xargs)" >> $GITHUB_ENV
-          echo "SKIP_ROOTLESS=$(echo '${{ github.event.inputs.skip-rootless || '' }}' | xargs)" >> $GITHUB_ENV
-          # Note the explicit 'true' fallback: an empty value would enable the flavor,
-          # because the script only skips on the literal string "true"
-          echo "SKIP_PIXINCREATE=$(echo '${{ github.event.inputs.skip-pixincreate || 'true' }}' | xargs)" >> $GITHUB_ENV
-          echo "SKIP_RELEASE=$(echo '${{ github.event.inputs.skip-release || '' }}' | xargs)" >> $GITHUB_ENV
-          
+
+          echo "MAGISK_VERSION=$(echo '${{ inputs.magisk-version || '' }}' | xargs)" >> $GITHUB_ENV
+          echo "OTA_VERSION=$(echo '${{ inputs.ota-version || '' }}' | xargs)" >> $GITHUB_ENV
+          echo "FORCE_OTA_SERVER_UPLOAD=$(echo '${{ inputs.force-ota-server-upload || '' }}' | xargs)" >> $GITHUB_ENV
+          echo "FORCE_BUILD=$(echo '${{ inputs.force-build || '' }}' | xargs)" >> $GITHUB_ENV
+          echo "UPLOAD_TEST_OTA=$(echo '${{ inputs.upload-test-ota || '' }}' | xargs)" >> $GITHUB_ENV
+
+          if [[ "${{ inputs.skip-magisk }}" == "true" ]]; then
+            echo "SKIP_MAGISK=true" >> $GITHUB_ENV
+          else
+            echo "SKIP_MAGISK=false" >> $GITHUB_ENV
+          fi
+
+          if [[ "${{ inputs.skip-rootless }}" == "true" ]]; then
+            echo "SKIP_ROOTLESS=true" >> $GITHUB_ENV
+          else
+            echo "SKIP_ROOTLESS=false" >> $GITHUB_ENV
+          fi
+
+          if [[ "${{ inputs.skip-pixincreate }}" == "false" ]]; then
+            echo "SKIP_PIXINCREATE=false" >> $GITHUB_ENV
+          else
+            echo "SKIP_PIXINCREATE=true" >> $GITHUB_ENV
+          fi
+
+          echo "SKIP_RELEASE=$(echo '${{ inputs.skip-release || '' }}' | xargs)" >> $GITHUB_ENV
+
           if [[ "${{ github.event_name }}" == "push" ]]  || [[ "${{ github.event_name }}" == "pull_request" ]]; then
             echo "Running on push: Simple build without release for device $DEVICE_ID"
             echo "FORCE_BUILD=true" >> $GITHUB_ENV
             echo "SKIP_RELEASE=true" >> $GITHUB_ENV
             # Make sure the pixincreate flavor keeps building
             echo "SKIP_PIXINCREATE=false" >> $GITHUB_ENV
+            echo "SKIP_MAGISK=true" >> $GITHUB_ENV
+            echo "SKIP_ROOTLESS=true" >> $GITHUB_ENV
             echo "GITHUB_TOKEN=must-be-set-but-is-not-used" >> $GITHUB_ENV
           else
             echo "GITHUB_TOKEN=${{ secrets.GITHUB_TOKEN }}" >> $GITHUB_ENV
